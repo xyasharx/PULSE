@@ -21,6 +21,8 @@ export class SpectroVisualizer {
     this.ubo = null;
     this.spectroTex = null;
     this.eqTex = null;
+    this.lastSyncEpoch = -1;
+    this.lastSyncFrame = -1;
 
     this.uboBuf = new ArrayBuffer(64);
     this.uboF32 = new Float32Array(this.uboBuf);
@@ -50,6 +52,9 @@ export class SpectroVisualizer {
       width: MEL_BANDS,
       height: 1
     });
+
+    this.lastSyncEpoch = -1;
+    this.lastSyncFrame = -1;
   }
 
   getLayout() {
@@ -73,23 +78,25 @@ export class SpectroVisualizer {
     const s = this.store;
     const layout = this.getLayout();
 
-    gl.disable(gl.BLEND);
-    gl.disable(gl.DEPTH_TEST);
     gl.useProgram(this.program);
     gl.bindBufferBase(gl.UNIFORM_BUFFER, 1, this.ubo);
 
+    const epochMatch = this.lastSyncEpoch === s.epoch;
+    const needsSync = !epochMatch || this.lastSyncFrame !== s.totalFrames;
+
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.spectroTex);
-    if (this.lastSyncFrame === s.totalFrames - 1 && s.totalFrames > 0) {
+    if (epochMatch && this.lastSyncFrame === s.totalFrames - 1 && s.totalFrames > 0) {
       gl.texSubImage2D(gl.TEXTURE_2D, 0, s.spectroHeadCol, 0, 1, MEL_BANDS, gl.RGBA, gl.UNSIGNED_BYTE, s.spectroColBytes);
-    } else if (this.lastSyncFrame !== s.totalFrames) {
+    } else if (needsSync) {
       gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, SPECTRO_COLS, MEL_BANDS, gl.RGBA, gl.UNSIGNED_BYTE, s.spectroGridBytes);
     }
 
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_2D, this.eqTex);
-    if (this.lastSyncFrame !== s.totalFrames) {
+    if (needsSync) {
       gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, MEL_BANDS, 1, gl.RGBA, gl.UNSIGNED_BYTE, s.eqTexBytes);
+      this.lastSyncEpoch = s.epoch;
       this.lastSyncFrame = s.totalFrames;
     }
 
@@ -132,7 +139,6 @@ export class SpectroVisualizer {
       ctx.fillRect(0, 0, s.cssW, s.cssH);
     }
 
-    // Frequency scale along right Y-axis (30Hz -> 16kHz logarithmic)
     const freqs = [30, 80, 200, 500, 1200, 3500, 9000, 16000];
     const fMin = 30;
     const fMax = 16000;
@@ -156,7 +162,6 @@ export class SpectroVisualizer {
     ctx.fillText('MEL', axisX, layout.wfTop + 10);
     ctx.fillText('EQ-64', axisX, layout.eqTop + 10);
 
-    // Bottom X-axis labels
     ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
     ctx.fillStyle = '#5c7296';
@@ -171,7 +176,6 @@ export class SpectroVisualizer {
       ctx.fillText(label, layout.plotLeft + u * layout.plotW, layout.plotBottom + 8);
     }
 
-    // Hover frequency & musical note crosshair
     if (
       s.hoverActive &&
       s.hoverX >= layout.plotLeft &&
