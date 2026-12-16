@@ -1,5 +1,3 @@
-#### `ARCHITECTURE.md`
-```markdown
 # System Architecture
 
 PULSE separates audio ingestion, pure mathematical DSP, viewport camera math, GPU shaders, and UI chrome into strict ES Module boundaries so every computational invariant can be tested in Node.js without DOM dependencies while running natively in browsers with zero build step.
@@ -21,3 +19,48 @@ index.html
       │    ├── HelixVisualizer.js   + shaders/helix.frag.js
       │    └── ScopeVisualizer.js   + shaders/scope.frag.js
       └── src/ui/{HudHeader.js, TransportController.js}
+```
+
+## 2. Web Audio Signal Graph (`AudioEngine.js`)
+
+```text
+<audio> (Blob ObjectURL)
+  └── MediaElementAudioSourceNode
+        ├──▶ mainAnalyser (fftSize=2048, smoothing=0.0) ──▶ gainNode ──▶ destination
+        └──▶ ChannelSplitterNode(2)
+               ├── ch 0 ──▶ analyserL (fftSize=1024) ──┐
+               └── ch 1 ──▶ analyserR (fftSize=1024) ──┴──▶ zeroGain (0.0) ──▶ destination
+```
+
+- **Post-Analyser Volume Control:** Placing `gainNode` after `mainAnalyser` allows muting or adjusting speaker volume without altering visualizer reactivity.
+- **Silent Pull Termination:** Connecting `analyserL`/`analyserR` through a `0.0` gain node to `destination` forces all browser audio threads (including Safari and Firefox) to pull stereo samples continuously, while keeping mono MP3 playback intact on the main branch.
+- **Blackman `1/N` Compensation:** Web Audio's `getFloatFrequencyData()` returns dBFS scaled by the unnormalized `1/N` Blackman window (`~0.21` peak for a full-scale sine wave). `DspPipeline` multiplies converted linear amplitudes by `4.76` before computing Parseval band energies.
+
+## 3. DSP & Unbounded Momentum Physics (`DspPipeline.js`)
+
+1. **24-Band SuperFlux:** Groups FFT bins into 24 logarithmic bands (`30 Hz – 14 kHz`). Positive flux in band $i$ compares against $\max(prev[i-1..i+1])$, suppressing detuned supersaw and vibrato shimmer while keeping percussive and chord attacks sharp.
+2. **Wiener Entropy Tonality Gating:** Computes sub-band spectral flatness (`geomMean / arithMean` over `120–3800 Hz`) so percussive noise (`flatness → 1`) drives rhythmic speed (`onsetRate`) while tonal leads (`flatness → 0`) drive melodic contour (`brightDelta`).
+3. **Unbounded Log-Price Velocity:**
+   - Instantaneous excitement combines uncapped `RMS`, sub/kick bass, melodic mids/highs, tonal brightness, and leaky `onsetRate`.
+   - Velocity integrates sustained `excess = eMed - calmFloor` (boosted by an escalating `streak` factor), macro acceleration (`eMed - eSlow`), and zero-mean beat/melody impulses (`bassOsc`, `midOsc`, `fluxOsc`, `brightDelta`).
+   - `calmFloor` tracks the lower envelope of the song (`<= 0.45` at initialization) so loud climaxes never neutralize themselves and tracks opening mid-drop start climbing immediately.
+4. **64-Band Mel & 12-Bin Circle-of-Fifths Chromagram:** Computed in the same single pass over `magLinear` using precomputed `Uint16Array` / `Int8Array` lookup tables (`0` GC allocations inside `requestAnimationFrame`).
+
+## 4. WebGL2 Rendering & GPU Memory Model
+
+Every visualizer runs on a shared `WebGL2RenderingContext` (`alpha: false, antialias: false, depth: false`) paired with a synchronized Canvas 2D overlay (`#hud-canvas`) for crisp typography, axes, and tooltips:
+
+- **Immutable Textures (`gl.texStorage2D`):** Eliminates redundant mipmap chain allocation on drivers.
+  - `MarketVisualizer`: `2400×1 RGBA32F` history + `1024×2 RGBA32F` OHLCV candles (`NEAREST` + `texelFetch`).
+  - `SpectroVisualizer`: `360×64 RGBA8` waterfall ring (`256B` single-column `texSubImage2D` per frame + hardware `LINEAR` filtering) + `64×1 RGBA8` live EQ/peak texture.
+  - `HelixVisualizer`: `180×12 RGBA8` chroma progression ring (`48B`/frame upload) + `12×1 RGBA8` live pitch-class texture.
+  - `ScopeVisualizer`: `192×1 RGBA32F` stereo `(M, S, triggeredL, triggeredR)` waveform texture.
+- **`std140` Uniform Buffer Objects:** Each shader binds a 16-byte-aligned `vec4`/`ivec4` UBO (`64–96 bytes`), updated via a single `gl.bufferSubData()` call.
+- **Analytical Hermite Derivatives (`market.frag.js`):** Computes curve value and `dVal/df` simultaneously from 4 texels (`67%` less texture traffic than finite differences), chained with `exp(logVal - refLog)` in `LIN` mode to guarantee Float32 accuracy across unbounded magnitudes.
+- **Idle Sleep:** When audio is paused, animations settle, and no pointer input occurs, `needsRender` remains `false`, reducing GPU and CPU load to `0%`.
+
+## 5. Error Handling & Lifecycle Teardown
+
+- Shader compilation or UBO linking errors throw explicit `Error` objects and surface in UI diagnostics instead of silently hiding behind fallbacks.
+- `VisualizerRegistry` compiles and validates all 4 shaders eagerly at startup, manages `webglcontextlost` / `webglcontextrestored`, and releases all VAOs/UBOs/textures on `destroy()`.
+- `beforeunload` revokes `Blob` URLs, disconnects `ResizeObserver`, closes `AudioContext`, and frees GPU resources.
