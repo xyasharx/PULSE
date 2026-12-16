@@ -73,20 +73,24 @@ export class SpectroVisualizer {
     const s = this.store;
     const layout = this.getLayout();
 
+    gl.disable(gl.BLEND);
+    gl.disable(gl.DEPTH_TEST);
     gl.useProgram(this.program);
     gl.bindBufferBase(gl.UNIFORM_BUFFER, 1, this.ubo);
 
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.spectroTex);
-    if (s.spectroDirtyCol) {
+    if (this.lastSyncFrame === s.totalFrames - 1 && s.totalFrames > 0) {
       gl.texSubImage2D(gl.TEXTURE_2D, 0, s.spectroHeadCol, 0, 1, MEL_BANDS, gl.RGBA, gl.UNSIGNED_BYTE, s.spectroColBytes);
+    } else if (this.lastSyncFrame !== s.totalFrames) {
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, SPECTRO_COLS, MEL_BANDS, gl.RGBA, gl.UNSIGNED_BYTE, s.spectroGridBytes);
     }
 
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_2D, this.eqTex);
-    if (s.spectroDirtyCol) {
+    if (this.lastSyncFrame !== s.totalFrames) {
       gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, MEL_BANDS, 1, gl.RGBA, gl.UNSIGNED_BYTE, s.eqTexBytes);
-      s.spectroDirtyCol = false;
+      this.lastSyncFrame = s.totalFrames;
     }
 
     const dpr = s.dpr;
