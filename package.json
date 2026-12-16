@@ -1,0 +1,25 @@
+{
+  "name": "pulse-audio-visualizer",
+  "version": "2.0.0",
+  "description": "Real-time WebGL2 & Web Audio music visualizer suite featuring an unbounded momentum trading chart, rolling Mel spectrogram, Circle-of-Fifths harmonic helix, and stereo vectorscope.",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "dev": "npx --yes serve . -l 4173",
+    "test": "node --test tests/*.test.js",
+    "check": "node -e \"import('node:fs').then(async fs => { const files = ['src/main.js','src/state/Store.js','src/audio/AudioEngine.js','src/audio/DspPipeline.js','src/core/GlUtils.js','src/core/ResizeHelper.js','src/core/ViewportController.js','src/visualizers/VisualizerRegistry.js','src/visualizers/MarketVisualizer.js','src/visualizers/SpectroVisualizer.js','src/visualizers/HelixVisualizer.js','src/visualizers/ScopeVisualizer.js','src/ui/HudHeader.js','src/ui/TransportController.js']; for (const f of files) { const { execFileSync } = await import('node:child_process'); execFileSync(process.execPath, ['--check', f]); } console.log('Syntax OK:', files.length, 'modules'); })\""
+  },
+  "keywords": [
+    "webgl2",
+    "web-audio-api",
+    "music-visualizer",
+    "candlestick-chart",
+    "spectrogram",
+    "vectorscope",
+    "glsl",
+    "mir"
+  ]
+}
