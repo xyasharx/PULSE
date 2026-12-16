@@ -32,7 +32,7 @@ export class Store {
     this.historyTexData = new Float32Array(CAP * 4);
     this.candleTexData = new Float32Array(MAX_CANDLES * 2 * 4);
 
-    // 64-band Mel spectrum + full 360x64 mirror grid so switching to 3D/Spectro mid-song is instant
+    // 64-band Mel spectrum + full 360x64 mirror grid
     this.melLevels = new Float32Array(MEL_BANDS);
     this.melPeaks = new Float32Array(MEL_BANDS);
     this.melFlux = new Float32Array(MEL_BANDS);
@@ -43,11 +43,12 @@ export class Store {
     this.spectroRecordedCols = 0;
     this.spectroDirtyCol = false;
 
-    // 12-note Circle-of-Fifths Chromagram + rolling harmonic ring
+    // 12-note Circle-of-Fifths Chromagram + full 180x12 mirror grid
     this.chromaCoF = new Float32Array(CHROMA_BINS);
     this.chromaPeaks = new Float32Array(CHROMA_BINS);
     this.chromaLiveBytes = new Uint8Array(CHROMA_BINS * 4);
     this.chromaColBytes = new Uint8Array(CHROMA_BINS * 4);
+    this.chromaGridBytes = new Uint8Array(CHROMA_RING_COLS * CHROMA_BINS * 4);
     this.chromaHeadCol = 0;
     this.chromaRecordedCols = 0;
     this.chromaDirtyCol = false;
@@ -69,6 +70,8 @@ export class Store {
     this.volume = 0.85;
     this.muted = false;
 
+    // Monotonic reset epoch so inactive visualizers always detect CLR/track switches
+    this.epoch = 0;
     this.totalFrames = 0;
     this.logPrice = LOG_START;
     this.emaFast = LOG_START;
@@ -91,7 +94,7 @@ export class Store {
     this.viewMinDisp = 0.86;
     this.viewMaxDisp = 1.14;
 
-    // 3D Orbit Camera (damped inertia, zero motion when settled & paused)
+    // 3D Orbit Camera
     this.camYaw = 0.0;
     this.camPitch = 0.25;
     this.camZoom = 1.0;
@@ -126,6 +129,8 @@ export class Store {
   }
 
   resetAll() {
+    this.epoch += 1;
+
     this.histLogPrice.fill(LOG_START);
     this.histEmaFast.fill(LOG_START);
     this.histEmaSlow.fill(LOG_START);
@@ -150,6 +155,7 @@ export class Store {
     this.chromaPeaks.fill(0);
     this.chromaLiveBytes.fill(0);
     this.chromaColBytes.fill(0);
+    this.chromaGridBytes.fill(0);
     this.chromaHeadCol = 0;
     this.chromaRecordedCols = 0;
     this.chromaDirtyCol = true;
@@ -271,7 +277,6 @@ export class Store {
 
     const impact = Math.max(flux * 0.85, Math.max(0, vel) * 32.0 + bass * 0.22);
     this.onsetPulse = Math.max(this.onsetPulse, Math.min(1.0, impact));
-    // Audio-only cumulative phase (advances only during real audio playback; pauses cleanly)
     this.audioPhase += (0.004 + 0.038 * speed + 0.020 * bass) * dtScale;
     this.latestBass = bass;
     this.latestMel = mel;
@@ -426,6 +431,8 @@ export class Store {
       const b = i * 4;
       const vByte = Math.round(val * 255);
       const pByte = Math.round(pk * 255);
+      const gByte = Math.round(Math.min(1, val * this.latestTonality) * 255);
+      const bByte = Math.round(Math.min(1, this.latestBass) * 255);
 
       this.chromaLiveBytes[b] = vByte;
       this.chromaLiveBytes[b + 1] = pByte;
@@ -433,9 +440,15 @@ export class Store {
       this.chromaLiveBytes[b + 3] = 255;
 
       this.chromaColBytes[b] = vByte;
-      this.chromaColBytes[b + 1] = Math.round(Math.min(1, val * this.latestTonality) * 255);
-      this.chromaColBytes[b + 2] = Math.round(Math.min(1, this.latestBass) * 255);
+      this.chromaColBytes[b + 1] = gByte;
+      this.chromaColBytes[b + 2] = bByte;
       this.chromaColBytes[b + 3] = 255;
+
+      const gridBase = (i * CHROMA_RING_COLS + this.chromaHeadCol) * 4;
+      this.chromaGridBytes[gridBase] = vByte;
+      this.chromaGridBytes[gridBase + 1] = gByte;
+      this.chromaGridBytes[gridBase + 2] = bByte;
+      this.chromaGridBytes[gridBase + 3] = 255;
     }
     this.chromaDirtyCol = true;
   }
