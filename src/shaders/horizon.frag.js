@@ -153,7 +153,8 @@ void main() {
 
       // Screen-space derivative anti-aliased glowing wireframe grid
       vec2 gridCoord = hp.xz * vec2(2.0, 1.4);
-      vec2 gridFrac = abs(fract(gridCoord - 0.5) - 0.5) / max(fwidth(gridCoord), vec2(1e-4));
+      vec2 fw = clamp(fwidth(gridCoord), vec2(1e-4), vec2(0.18));
+      vec2 gridFrac = abs(fract(gridCoord - 0.5) - 0.5) / fw;
       float lineDist = min(gridFrac.x, gridFrac.y);
       float gridMask = 1.0 - min(lineDist, 1.0);
 
