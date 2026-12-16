@@ -23,15 +23,18 @@
         </div>
       </div>
 
-      <!-- Mode Selector -->
+      <!-- Mode Selector (2D Quant + 3D Worlds) -->
       <nav class="mode-switcher" aria-label="Visualizer Mode">
         <button type="button" data-mode="market" class="active" title="Momentum Trading Chart (1)">MARKET</button>
         <button type="button" data-mode="spectro" title="Rolling Mel Spectrogram (2)">SPECTRO</button>
         <button type="button" data-mode="helix" title="Circle-of-Fifths Harmonic Helix (3)">HELIX</button>
         <button type="button" data-mode="scope" title="Stereo Lissajous Vectorscope (4)">SCOPE</button>
+        <button type="button" data-mode="nebula" title="3D Raymarched Liquid-Crystal Aurora Orb (5)">NEBULA</button>
+        <button type="button" data-mode="horizon" title="3D Scrolling Spectral Canyon (6)">HORIZON</button>
+        <button type="button" data-mode="cosmos" title="3D Instanced Bokeh Galaxy Vortex (7)">COSMOS</button>
       </nav>
 
-      <!-- Live Telemetry Readout (Adapts per Active Mode) -->
+      <!-- Live Telemetry Readout (Market Mode) -->
       <div id="ohlc-strip" class="ohlc-strip" aria-label="Live Metrics">
         <div class="ohlc-item"><span class="k">O</span><span id="stat-o" class="v">--</span></div>
         <div class="ohlc-item"><span class="k">H</span><span id="stat-h" class="v">--</span></div>
@@ -85,7 +88,7 @@
       <canvas id="gl-canvas"></canvas>
       <canvas id="hud-canvas"></canvas>
 
-      <!-- TradingView-Style Floating Scale & Snap Controls (Active in MARKET mode) -->
+      <!-- Market Mode Controls -->
       <div id="chart-hud-controls" class="chart-hud-controls">
         <button id="live-snap-btn" type="button" class="hud-pill live-snap hidden" title="Jump Back to Live Ticker Edge (End / L)">
           LIVE ⏭
@@ -106,6 +109,12 @@
         </button>
       </div>
 
+      <!-- 3D Mode Orbit Camera Hint -->
+      <div id="cam-hud-hint" class="cam-hud-hint hidden">
+        <span>DRAG TO ORBIT · WHEEL ZOOM · DBL-CLICK RESET</span>
+        <button id="cam-reset-btn" type="button" class="hud-pill">RESET 3D</button>
+      </div>
+
       <div id="empty-overlay" class="empty-overlay">
         <div class="upload-card">
           <div class="upload-icon">
@@ -117,12 +126,13 @@
           </div>
           <h2>PULSE WebGL2 Audio Suite</h2>
           <p>
-            Upload or drop any <strong>.mp3</strong> (or WAV/OGG/FLAC/M4A) track to drive four
-            real-time visualizers: Unbounded Momentum Market, Mel Spectrogram, Harmonic Helix, and Stereo Vectorscope.
+            Upload or drop any <strong>.mp3</strong> (or WAV/OGG/FLAC/M4A) track to stream into
+            7 real-time visualizers—including TradingView momentum charts, spectrograms, harmonic helices,
+            and interactive 3D worlds.
           </p>
           <button id="hero-upload-btn" type="button" class="btn-primary">Select MP3 File</button>
           <div class="upload-hints">
-            KEYS 1–4 SWITCH MODES · SPACE PLAY/PAUSE · WHEEL/DRAG ZOOM AXES IN MARKET
+            KEYS 1–7 SWITCH MODES · SPACE PLAY/PAUSE · DRAG/WHEEL INTERACT IN MARKET &amp; 3D WORLDS
           </div>
         </div>
       </div>
@@ -138,7 +148,7 @@
 
       <div class="track-info">
         <div id="track-name" class="track-name">No audio loaded</div>
-        <div id="track-sub" class="track-sub">WebGL2 UBO · SuperFlux · Stereo Tap</div>
+        <div id="track-sub" class="track-sub">WebGL2 UBO · SuperFlux · 3D Shaders</div>
       </div>
 
       <div class="scrubber-wrap">
@@ -178,7 +188,7 @@
   <div id="drop-overlay" class="drop-overlay">
     <div class="drop-box">
       <h3>Drop MP3 / Audio Track</h3>
-      <p>Instant Real-Time Multi-Mode WebGL2 Audio Visualization</p>
+      <p>Instant Real-Time 2D &amp; 3D WebGL2 Audio Visualization</p>
     </div>
   </div>
 
