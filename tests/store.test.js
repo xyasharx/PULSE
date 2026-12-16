@@ -10,6 +10,30 @@ import {
 } from '../src/state/Store.js';
 
 describe('Store Rolling History & Candlestick Grouping', () => {
+  it('syncs spectroGridBytes, advances audioPhase strictly on playback, and settles damped 3D camera', () => {
+    const store = new Store();
+    store.melLevels[10] = 0.8;
+    store.advanceSpectroColumn();
+    const col = store.spectroHeadCol;
+    const byteIdx = (10 * SPECTRO_COLS + col) * 4;
+    assert.ok(store.spectroGridBytes[byteIdx] > 200);
+
+    assert.equal(store.audioPhase, 0);
+    store.pushMarketFrame({
+      vel: 0.005, instEnergy: 0.6, bass: 0.5, mel: 0.5,
+      speed: 0.4, flux: 0.3, centroidNorm: 0.5, tonality: 0.8
+    }, 0.5, 1.0);
+    assert.ok(store.audioPhase > 0);
+
+    store.camTargetYaw = 1.0;
+    let moved = false;
+    for (let i = 0; i < 120; i++) {
+      if (store.updateCamera3D(1.0)) moved = true;
+    }
+    assert.equal(moved, true);
+    assert.equal(store.updateCamera3D(1.0), false);
+  });
+  
   it('initializes at baseline LOG_START (100.0) with empty candles', () => {
     const store = new Store();
     assert.equal(store.totalFrames, 0);
