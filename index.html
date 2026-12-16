@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PULSE // Real-Time WebGL2 Audio Visualizer Suite</title>
+  <link rel="stylesheet" href="./styles/main.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- TOP HEADER & MODE SWITCHER -->
+    <header class="topbar">
+      <div class="brand-ticker">
+        <div class="logo-mark">EQ</div>
+        <div class="ticker-meta">
+          <div class="ticker-title-row">
+            <span id="ticker-symbol" class="ticker-symbol">AUDIO // AWAITING MP3</span>
+            <span id="status-pill" class="status-pill">
+              <span class="dot"></span>
+              <span id="status-text">STANDBY</span>
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Mode Selector -->
+      <nav class="mode-switcher" aria-label="Visualizer Mode">
+        <button type="button" data-mode="market" class="active" title="Momentum Trading Chart (1)">MARKET</button>
+        <button type="button" data-mode="spectro" title="Rolling Mel Spectrogram (2)">SPECTRO</button>
+        <button type="button" data-mode="helix" title="Circle-of-Fifths Harmonic Helix (3)">HELIX</button>
+        <button type="button" data-mode="scope" title="Stereo Lissajous Vectorscope (4)">SCOPE</button>
+      </nav>
+
+      <!-- Live Telemetry Readout (Adapts per Active Mode) -->
+      <div id="ohlc-strip" class="ohlc-strip" aria-label="Live Metrics">
+        <div class="ohlc-item"><span class="k">O</span><span id="stat-o" class="v">--</span></div>
+        <div class="ohlc-item"><span class="k">H</span><span id="stat-h" class="v">--</span></div>
+        <div class="ohlc-item"><span class="k">L</span><span id="stat-l" class="v">--</span></div>
+        <div class="ohlc-item"><span class="k">C</span><span id="stat-c" class="v">--</span></div>
+        <div class="ohlc-item"><span class="k">EMA</span><span id="stat-ema" class="v">--</span></div>
+        <div class="ohlc-item"><span class="k">Δ</span><span id="stat-delta" class="v">--</span></div>
+      </div>
+
+      <div class="telemetry-bars" aria-label="Audio Energy Components">
+        <div class="tele-meter">
+          <div class="tele-head"><span>BASS</span><span id="val-bass">0</span></div>
+          <div class="tele-track"><div id="bar-bass" class="tele-fill bass"></div></div>
+        </div>
+        <div class="tele-meter">
+          <div class="tele-head"><span>MEL</span><span id="val-mel">0</span></div>
+          <div class="tele-track"><div id="bar-mel" class="tele-fill mel"></div></div>
+        </div>
+        <div class="tele-meter">
+          <div class="tele-head"><span>SPD</span><span id="val-spd">0</span></div>
+          <div class="tele-track"><div id="bar-spd" class="tele-fill spd"></div></div>
+        </div>
+      </div>
+
+      <div class="top-controls">
+        <div id="candle-period-group" class="segmented" role="group" aria-label="Candle Window Frames">
+          <button type="button" data-period="4">4F</button>
+          <button type="button" data-period="6" class="active">6F</button>
+          <button type="button" data-period="10">10F</button>
+        </div>
+
+        <label class="gain-control" title="Momentum & Beat Sensitivity">
+          <span>DRIVE</span>
+          <input id="gain-slider" type="range" min="0.5" max="2.5" step="0.05" value="1.15" />
+          <span id="gain-label" class="gain-val">1.15x</span>
+        </label>
+
+        <button id="top-upload-btn" type="button" class="btn-upload">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+            <polyline points="17 8 12 3 7 8"/>
+            <line x1="12" y1="3" x2="12" y2="15"/>
+          </svg>
+          <span>Load MP3</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- MAIN DUAL-CANVAS STAGE -->
+    <main id="chart-stage" class="chart-stage">
+      <canvas id="gl-canvas"></canvas>
+      <canvas id="hud-canvas"></canvas>
+
+      <!-- TradingView-Style Floating Scale & Snap Controls (Active in MARKET mode) -->
+      <div id="chart-hud-controls" class="chart-hud-controls">
+        <button id="live-snap-btn" type="button" class="hud-pill live-snap hidden" title="Jump Back to Live Ticker Edge (End / L)">
+          LIVE ⏭
+        </button>
+
+        <div class="hud-pill-group" title="X-Axis Time Horizon (Wheel / Drag Bottom Axis)">
+          <button id="zoom-out-x-btn" type="button" class="hud-btn" aria-label="Zoom Out X">−</button>
+          <span id="x-range-label" class="hud-readout" title="Click to Reset X Horizon (6.0s)">6.0s</span>
+          <button id="zoom-in-x-btn" type="button" class="hud-btn" aria-label="Zoom In X">+</button>
+        </div>
+
+        <button id="log-scale-btn" type="button" class="hud-pill" title="Toggle Linear / Logarithmic Y Scale (G)">
+          LOG
+        </button>
+
+        <button id="auto-y-btn" type="button" class="hud-pill active" title="Toggle Auto Y-Axis Framing (A or Double-Click Y-Axis)">
+          AUTO
+        </button>
+      </div>
+
+      <div id="empty-overlay" class="empty-overlay">
+        <div class="upload-card">
+          <div class="upload-icon">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M9 18V5l12-2v13"/>
+              <circle cx="6" cy="18" r="3"/>
+              <circle cx="18" cy="16" r="3"/>
+            </svg>
+          </div>
+          <h2>PULSE WebGL2 Audio Suite</h2>
+          <p>
+            Upload or drop any <strong>.mp3</strong> (or WAV/OGG/FLAC/M4A) track to drive four
+            real-time visualizers: Unbounded Momentum Market, Mel Spectrogram, Harmonic Helix, and Stereo Vectorscope.
+          </p>
+          <button id="hero-upload-btn" type="button" class="btn-primary">Select MP3 File</button>
+          <div class="upload-hints">
+            KEYS 1–4 SWITCH MODES · SPACE PLAY/PAUSE · WHEEL/DRAG ZOOM AXES IN MARKET
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <!-- BOTTOM TRANSPORT BAR -->
+    <footer class="transport-bar">
+      <button id="play-btn" type="button" class="play-btn" disabled aria-label="Play or Pause">
+        <svg id="play-icon" width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+          <polygon points="6 4 20 12 6 20 6 4"/>
+        </svg>
+      </button>
+
+      <div class="track-info">
+        <div id="track-name" class="track-name">No audio loaded</div>
+        <div id="track-sub" class="track-sub">WebGL2 UBO · SuperFlux · Stereo Tap</div>
+      </div>
+
+      <div class="scrubber-wrap">
+        <span id="time-cur" class="time-label">00:00</span>
+        <div id="scrubber" class="scrubber" role="slider" aria-label="Seek Track" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+          <div class="scrubber-track">
+            <div id="scrubber-fill" class="scrubber-fill"></div>
+          </div>
+          <div id="scrubber-thumb" class="scrubber-thumb"></div>
+        </div>
+        <span id="time-dur" class="time-label end">00:00</span>
+      </div>
+
+      <div class="right-tools">
+        <div class="vol-wrap">
+          <button id="mute-btn" type="button" aria-label="Toggle Mute" title="Mute (M)">
+            <svg id="vol-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+              <path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>
+              <path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>
+            </svg>
+          </button>
+          <input id="vol-slider" type="range" min="0" max="1" step="0.01" value="0.85" aria-label="Volume" />
+        </div>
+
+        <button id="reset-btn" type="button" class="icon-btn" title="Reset & Rebase to 100.0 (R)">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="1 4 1 10 7 10"/>
+            <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/>
+          </svg>
+          <span>CLR</span>
+        </button>
+      </div>
+    </footer>
+  </div>
+
+  <div id="drop-overlay" class="drop-overlay">
+    <div class="drop-box">
+      <h3>Drop MP3 / Audio Track</h3>
+      <p>Instant Real-Time Multi-Mode WebGL2 Audio Visualization</p>
+    </div>
+  </div>
+
+  <input id="file-input" type="file" accept=".mp3,audio/mpeg,audio/*" hidden />
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
