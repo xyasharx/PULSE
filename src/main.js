@@ -7,6 +7,9 @@ import { MarketVisualizer } from './visualizers/MarketVisualizer.js';
 import { SpectroVisualizer } from './visualizers/SpectroVisualizer.js';
 import { HelixVisualizer } from './visualizers/HelixVisualizer.js';
 import { ScopeVisualizer } from './visualizers/ScopeVisualizer.js';
+import { NebulaVisualizer } from './visualizers/NebulaVisualizer.js';
+import { HorizonVisualizer } from './visualizers/HorizonVisualizer.js';
+import { CosmosVisualizer } from './visualizers/CosmosVisualizer.js';
 import { HudHeader } from './ui/HudHeader.js';
 import { TransportController } from './ui/TransportController.js';
 
@@ -19,6 +22,8 @@ import { TransportController } from './ui/TransportController.js';
   const hudCtx = hudCanvas.getContext('2d');
   const emptyOverlay = document.getElementById('empty-overlay');
   const hudControlsEl = document.getElementById('chart-hud-controls');
+  const camHudHintEl = document.getElementById('cam-hud-hint');
+  const camResetBtn = document.getElementById('cam-reset-btn');
   const trackSubEl = document.getElementById('track-sub');
 
   const store = new Store();
@@ -32,6 +37,9 @@ import { TransportController } from './ui/TransportController.js';
     registry.register('spectro', new SpectroVisualizer(store));
     registry.register('helix', new HelixVisualizer(store));
     registry.register('scope', new ScopeVisualizer(store));
+    registry.register('nebula', new NebulaVisualizer(store));
+    registry.register('horizon', new HorizonVisualizer(store));
+    registry.register('cosmos', new CosmosVisualizer(store));
   } catch (err) {
     hudHeader.setStatus('error', 'SHADER ERR');
     trackSubEl.textContent = err.message;
@@ -41,6 +49,9 @@ import { TransportController } from './ui/TransportController.js';
   if (registry.errorMsg && registry.gl) {
     trackSubEl.textContent = registry.errorMsg;
   }
+
+  const MODE_KEYS = ['market', 'spectro', 'helix', 'scope', 'nebula', 'horizon', 'cosmos'];
+  const is3dMode = () => store.activeMode === 'nebula' || store.activeMode === 'horizon' || store.activeMode === 'cosmos';
 
   function resetAll() {
     store.resetAll();
@@ -56,7 +67,6 @@ import { TransportController } from './ui/TransportController.js';
     try {
       await audio.loadFile(file);
     } catch (err) {
-      // Allow graceful manual play when browser blocks autoplay on drop
       if (err?.name === 'NotAllowedError') {
         console.warn('Autoplay blocked; press Play to start:', err);
       } else {
@@ -68,7 +78,7 @@ import { TransportController } from './ui/TransportController.js';
     }
 
     const engineLabel = registry.gl && !registry.errorMsg
-      ? 'WebGL2 UBO · SuperFlux · Stereo Tap'
+      ? 'WebGL2 UBO · SuperFlux · 3D Shaders'
       : (registry.errorMsg || 'Canvas 2D Fallback');
     transport.onTrackLoaded(file, engineLabel);
     hudHeader.syncViewportHUD();
@@ -81,11 +91,6 @@ import { TransportController } from './ui/TransportController.js';
     onFileSelected: handleFileSelected,
     onReset: resetAll
   });
-
-  // =========================================================================
-  // Mode Switching & Header Controls
-  // =========================================================================
-  const MODE_KEYS = ['market', 'spectro', 'helix', 'scope'];
 
   function switchMode(mode) {
     if (!MODE_KEYS.includes(mode)) return;
@@ -112,7 +117,6 @@ import { TransportController } from './ui/TransportController.js';
     hudHeader.gainLabel.textContent = `${store.sensitivityDrive.toFixed(2)}x`;
   });
 
-  // Floating Corner Market Controls
   document.getElementById('zoom-in-x-btn').addEventListener('click', () => {
     viewport.zoomX(0.75, store.panFrames > 0 ? 0.5 : 1.0);
     hudHeader.syncViewportHUD();
@@ -142,11 +146,13 @@ import { TransportController } from './ui/TransportController.js';
     viewport.snapToLiveEdge();
     hudHeader.syncViewportHUD();
   });
+  camResetBtn.addEventListener('click', () => store.resetCamera3D());
 
-  // =========================================================================
-  // Interactive Stage Pointer, Wheel, Axis-Drag & Keyboard Gestures
-  // =========================================================================
   function updateStageCursor(x, y) {
+    if (is3dMode()) {
+      stageEl.style.cursor = store.dragMode === 'orbit' ? 'grabbing' : 'grab';
+      return;
+    }
     if (store.activeMode === 'spectro') {
       stageEl.style.cursor = 'crosshair';
       return;
@@ -175,12 +181,23 @@ import { TransportController } from './ui/TransportController.js';
   }
 
   stageEl.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0 || store.activeMode !== 'market') return;
-    if (hudControlsEl.contains(e.target) || emptyOverlay.contains(e.target)) return;
+    if (e.button !== 0) return;
+    if (hudControlsEl.contains(e.target) || camHudHintEl.contains(e.target) || emptyOverlay.contains(e.target)) return;
 
     const rect = stageEl.getBoundingClientRect();
     const x = e.clientX - rect.left;
     const y = e.clientY - rect.top;
+
+    if (is3dMode()) {
+      store.dragMode = 'orbit';
+      store.dragLastX = x;
+      store.dragLastY = y;
+      stageEl.setPointerCapture(e.pointerId);
+      updateStageCursor(x, y);
+      return;
+    }
+
+    if (store.activeMode !== 'market') return;
     const zone = getPointerZone(x, y, getChartLayout(store.cssW, store.cssH));
     if (zone === 'other') return;
 
@@ -203,6 +220,19 @@ import { TransportController } from './ui/TransportController.js';
     store.hoverActive = true;
     store.hoverX = x;
     store.hoverY = y;
+
+    if (store.dragMode === 'orbit') {
+      const dx = x - store.dragLastX;
+      const dy = y - store.dragLastY;
+      store.camTargetYaw -= dx * 0.0065;
+      const minPitch = store.activeMode === 'cosmos' ? -1.2 : (store.activeMode === 'horizon' ? 0.08 : -0.08);
+      const maxPitch = store.activeMode === 'horizon' ? 0.85 : 1.22;
+      store.camTargetPitch = Math.max(minPitch, Math.min(maxPitch, store.camTargetPitch + dy * 0.0055));
+      store.dragLastX = x;
+      store.dragLastY = y;
+      store.needsRender = true;
+      return;
+    }
 
     if (store.activeMode === 'market') {
       const layout = getChartLayout(store.cssW, store.cssH);
@@ -265,18 +295,20 @@ import { TransportController } from './ui/TransportController.js';
   });
 
   stageEl.addEventListener('dblclick', (e) => {
+    if (hudControlsEl.contains(e.target) || camHudHintEl.contains(e.target) || emptyOverlay.contains(e.target)) return;
+    if (is3dMode()) {
+      store.resetCamera3D();
+      return;
+    }
     if (store.activeMode !== 'market') return;
-    if (hudControlsEl.contains(e.target) || emptyOverlay.contains(e.target)) return;
     const rect = stageEl.getBoundingClientRect();
     const x = e.clientX - rect.left;
     const y = e.clientY - rect.top;
     const zone = getPointerZone(x, y, getChartLayout(store.cssW, store.cssH));
 
-    if (zone === 'y-axis') {
-      viewport.enableAutoY();
-    } else if (zone === 'x-axis') {
-      viewport.resetXZoom();
-    } else if (zone === 'plot') {
+    if (zone === 'y-axis') viewport.enableAutoY();
+    else if (zone === 'x-axis') viewport.resetXZoom();
+    else if (zone === 'plot') {
       viewport.enableAutoY();
       viewport.resetXZoom();
     }
@@ -284,7 +316,15 @@ import { TransportController } from './ui/TransportController.js';
   });
 
   stageEl.addEventListener('wheel', (e) => {
-    if (store.activeMode !== 'market' || emptyOverlay.contains(e.target)) return;
+    if (emptyOverlay.contains(e.target)) return;
+    if (is3dMode()) {
+      e.preventDefault();
+      const speed = e.ctrlKey ? 0.008 : 0.0018;
+      store.camTargetZoom = Math.max(0.45, Math.min(2.2, store.camTargetZoom * Math.exp(-e.deltaY * speed)));
+      store.needsRender = true;
+      return;
+    }
+    if (store.activeMode !== 'market') return;
     e.preventDefault();
 
     const rect = stageEl.getBoundingClientRect();
@@ -317,17 +357,20 @@ import { TransportController } from './ui/TransportController.js';
 
   window.addEventListener('keydown', (e) => {
     if (e.target && e.target.tagName === 'INPUT') return;
-    if (e.key === '1') switchMode('market');
-    else if (e.key === '2') switchMode('spectro');
-    else if (e.key === '3') switchMode('helix');
-    else if (e.key === '4') switchMode('scope');
-    else if (e.code === 'Space') {
+    const numIdx = parseInt(e.key, 10);
+    if (numIdx >= 1 && numIdx <= MODE_KEYS.length) {
+      switchMode(MODE_KEYS[numIdx - 1]);
+      return;
+    }
+    if (e.code === 'Space') {
       e.preventDefault();
       audio.togglePlayPause().catch((err) => console.error(err));
     } else if (e.key === 'm' || e.key === 'M') {
       transport.muteBtn.click();
     } else if (e.key === 'r' || e.key === 'R') {
       resetAll();
+    } else if (is3dMode() && (e.key === 'c' || e.key === 'C')) {
+      store.resetCamera3D();
     } else if (store.activeMode === 'market' && (e.key === 'a' || e.key === 'A')) {
       hudHeader.autoYBtn.click();
     } else if (store.activeMode === 'market' && (e.key === 'g' || e.key === 'G')) {
@@ -353,9 +396,6 @@ import { TransportController } from './ui/TransportController.js';
     }
   });
 
-  // =========================================================================
-  // Pixel-Exact HiDPI Sizing & Lifecycle Teardown
-  // =========================================================================
   const disconnectResize = observeHiDpiContainer(stageEl, (cssW, cssH, physW, physH, dpr) => {
     store.cssW = cssW;
     store.cssH = cssH;
@@ -375,9 +415,6 @@ import { TransportController } from './ui/TransportController.js';
     registry.destroy();
   });
 
-  // =========================================================================
-  // Demand-Driven 60Hz Paced Main Loop (Consistent Across 60/120/144Hz)
-  // =========================================================================
   let lastTs = performance.now();
   let avgDt = STEP_MS;
   let accumMs = 0;
@@ -427,6 +464,10 @@ import { TransportController } from './ui/TransportController.js';
     }
 
     if (store.activeMode === 'market' && viewport.updateAutoRange(dtScale)) {
+      store.needsRender = true;
+    }
+
+    if (is3dMode() && store.updateCamera3D(dtScale)) {
       store.needsRender = true;
     }
 
