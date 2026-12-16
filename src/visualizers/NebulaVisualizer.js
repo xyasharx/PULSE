@@ -10,6 +10,7 @@ export class NebulaVisualizer {
     this.ubo = null;
     this.eqTex = null;
     this.chromaTex = null;
+    this.lastSyncEpoch = -1;
     this.lastSyncFrame = -1;
 
     this.uboBuf = new ArrayBuffer(64);
@@ -41,6 +42,7 @@ export class NebulaVisualizer {
       wrapS: gl.REPEAT
     });
 
+    this.lastSyncEpoch = -1;
     this.lastSyncFrame = -1;
   }
 
@@ -48,12 +50,10 @@ export class NebulaVisualizer {
     if (!this.program) return false;
     const s = this.store;
 
-    gl.disable(gl.BLEND);
-    gl.disable(gl.DEPTH_TEST);
     gl.useProgram(this.program);
     gl.bindBufferBase(gl.UNIFORM_BUFFER, 4, this.ubo);
 
-    const needsUpload = this.lastSyncFrame !== s.totalFrames;
+    const needsUpload = this.lastSyncEpoch !== s.epoch || this.lastSyncFrame !== s.totalFrames;
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.eqTex);
     if (needsUpload) {
@@ -64,6 +64,7 @@ export class NebulaVisualizer {
     gl.bindTexture(gl.TEXTURE_2D, this.chromaTex);
     if (needsUpload) {
       gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, CHROMA_BINS, 1, gl.RGBA, gl.UNSIGNED_BYTE, s.chromaLiveBytes);
+      this.lastSyncEpoch = s.epoch;
       this.lastSyncFrame = s.totalFrames;
     }
 
