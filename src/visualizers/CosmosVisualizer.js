@@ -19,6 +19,7 @@ export class CosmosVisualizer {
     this.quadVbo = null;
     this.ubo = null;
     this.spectroTex = null;
+    this.lastSyncEpoch = -1;
     this.lastSyncFrame = -1;
 
     this.uboBuf = new ArrayBuffer(64);
@@ -64,6 +65,7 @@ export class CosmosVisualizer {
       wrapT: gl.CLAMP_TO_EDGE
     });
 
+    this.lastSyncEpoch = -1;
     this.lastSyncFrame = -1;
   }
 
@@ -71,13 +73,15 @@ export class CosmosVisualizer {
     if (!this.bgProgram || !this.starProgram) return false;
     const s = this.store;
 
+    const epochMatch = this.lastSyncEpoch === s.epoch;
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.spectroTex);
-    if (this.lastSyncFrame === s.totalFrames - 1 && s.totalFrames > 0) {
+    if (epochMatch && this.lastSyncFrame === s.totalFrames - 1 && s.totalFrames > 0) {
       gl.texSubImage2D(gl.TEXTURE_2D, 0, s.spectroHeadCol, 0, 1, MEL_BANDS, gl.RGBA, gl.UNSIGNED_BYTE, s.spectroColBytes);
       this.lastSyncFrame = s.totalFrames;
-    } else if (this.lastSyncFrame !== s.totalFrames) {
+    } else if (!epochMatch || this.lastSyncFrame !== s.totalFrames) {
       gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, SPECTRO_COLS, MEL_BANDS, gl.RGBA, gl.UNSIGNED_BYTE, s.spectroGridBytes);
+      this.lastSyncEpoch = s.epoch;
       this.lastSyncFrame = s.totalFrames;
     }
 
@@ -108,14 +112,12 @@ export class CosmosVisualizer {
     gl.bufferSubData(gl.UNIFORM_BUFFER, 0, this.uboBuf);
     gl.bindBufferBase(gl.UNIFORM_BUFFER, 6, this.ubo);
 
-    // Pass 1: Deep-space atmospheric backdrop
     gl.disable(gl.BLEND);
     gl.disable(gl.DEPTH_TEST);
     gl.useProgram(this.bgProgram);
     gl.bindVertexArray(this.bgVao);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
-    // Pass 2: 2,400 hardware-instanced additive 3D bokeh galaxy particles
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
     gl.useProgram(this.starProgram);
