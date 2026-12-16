@@ -115,7 +115,10 @@ export class ViewportController {
   toggleScaleMode() {
     const s = this.store;
     if (s.isLogScale) {
-      const newRef = 0.5 * (s.viewMinDisp + s.viewMaxDisp);
+      let newRef = s.refLog;
+      if (Math.abs(s.viewMinDisp - newRef) > 8 || Math.abs(s.viewMaxDisp - newRef) > 8) {
+        newRef = 0.5 * (s.viewMinDisp + s.viewMaxDisp);
+      }
       s.viewMinDisp = Math.exp(Math.max(-12, s.viewMinDisp - newRef));
       s.viewMaxDisp = Math.exp(Math.min(12, s.viewMaxDisp - newRef));
       s.refLog = newRef;
