@@ -42,9 +42,11 @@ export class HudHeader {
       btn.classList.toggle('active', btn.dataset.mode === mode);
     });
     const isMarket = mode === 'market';
+    const is3d = mode === 'nebula' || mode === 'horizon' || mode === 'cosmos';
     this.ohlcStripEl.classList.toggle('hidden', !isMarket);
     this.candleGroupEl.classList.toggle('hidden', !isMarket);
     this.chartHudControlsEl.classList.toggle('hidden', !isMarket);
+    this.camHudHintEl.classList.toggle('hidden', !is3d);
   }
 
   syncViewportHUD() {
