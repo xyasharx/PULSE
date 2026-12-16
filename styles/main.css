@@ -753,3 +753,27 @@ html, body {
 @media (max-width: 720px) {
   .gain-control { display: none; }
 }
+
+.cam-hud-hint {
+  position: absolute;
+  right: 18px;
+  bottom: 16px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  z-index: 6;
+  pointer-events: auto;
+}
+.cam-hud-hint.hidden {
+  display: none;
+}
+.cam-hud-hint span {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-muted);
+  background: rgba(10, 16, 29, 0.72);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 4px 9px;
+  backdrop-filter: blur(8px);
+}
