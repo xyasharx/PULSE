@@ -10,7 +10,7 @@
   "scripts": {
     "dev": "npx --yes serve . -l 4173",
     "test": "node --test tests/*.test.js",
-    "check": "node -e \"import('node:fs').then(async fs => { const files = ['src/main.js','src/state/Store.js','src/audio/AudioEngine.js','src/audio/DspPipeline.js','src/core/GlUtils.js','src/core/ResizeHelper.js','src/core/ViewportController.js','src/visualizers/VisualizerRegistry.js','src/visualizers/MarketVisualizer.js','src/visualizers/SpectroVisualizer.js','src/visualizers/HelixVisualizer.js','src/visualizers/ScopeVisualizer.js','src/ui/HudHeader.js','src/ui/TransportController.js']; for (const f of files) { const { execFileSync } = await import('node:child_process'); execFileSync(process.execPath, ['--check', f]); } console.log('Syntax OK:', files.length, 'modules'); })\""
+    "check": "node -e \"import { readdirSync } from 'node:fs'; import { join } from 'node:path'; import { execFileSync } from 'node:child_process'; const walk = (d) => readdirSync(d, { withFileTypes: true }).flatMap((e) => e.isDirectory() ? walk(join(d, e.name)) : (e.name.endsWith('.js') ? [join(d, e.name)] : [])); const files = [...walk('src'), ...walk('tests')]; for (const f of files) { execFileSync(process.execPath, ['--check', f]); } console.log('Syntax OK:', files.length, 'modules');\""
   },
   "keywords": [
     "webgl2",
