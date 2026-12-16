@@ -1,0 +1,77 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+
+import {
+  Store,
+  CAP,
+  LOG_START,
+  SPECTRO_COLS,
+  CHROMA_RING_COLS
+} from '../src/state/Store.js';
+
+describe('Store Rolling History & Candlestick Grouping', () => {
+  it('initializes at baseline LOG_START (100.0) with empty candles', () => {
+    const store = new Store();
+    assert.equal(store.totalFrames, 0);
+    assert.equal(store.candles.length, 0);
+    assert.ok(Math.abs(Math.exp(store.logPrice) - 100.0) < 1e-9);
+  });
+
+  it('groups frames accurately into OHLC candles across K=6 and re-groups dynamically to K=4', () => {
+    const store = new Store();
+    store.candlePeriod = 6;
+
+    // Push 13 rising frames: candle 0 (frames 0..5), candle 1 (6..11), live candle 2 (frame 12)
+    for (let i = 0; i < 13; i++) {
+      store.pushMarketFrame({
+        vel: 0.01,
+        instEnergy: 0.5,
+        bass: 0.4,
+        mel: 0.3,
+        speed: 0.2,
+        flux: 0.25,
+        centroidNorm: 0.5,
+        tonality: 0.8
+      }, i / 60, 1.0);
+    }
+
+    assert.equal(store.totalFrames, 13);
+    assert.equal(store.candles.length, 3);
+    assert.equal(store.liveFrames, 1);
+
+    const c0 = store.candles[0];
+    assert.ok(c0.close > c0.open);
+    assert.equal(c0.isLive, false);
+    assert.equal(store.candles[2].isLive, true);
+
+    // Dynamic re-grouping to 4F yields ceil(13 / 4) = 4 candles with liveFrames = 1
+    store.candlePeriod = 4;
+    store.rebuildCandles();
+    assert.equal(store.candles.length, 4);
+    assert.equal(store.liveFrames, 1);
+  });
+
+  it('caps recorded frames cleanly at CAP=2400 and wraps spectrogram & chroma ring cursors', () => {
+    const store = new Store();
+    for (let i = 0; i < CAP + 50; i++) {
+      store.pushMarketFrame({
+        vel: 0.001,
+        instEnergy: 0.2,
+        bass: 0.1,
+        mel: 0.1,
+        speed: 0.1,
+        flux: 0.05,
+        centroidNorm: 0.3,
+        tonality: 0.5
+      }, i / 60, 1.0);
+      store.advanceSpectroColumn();
+      store.advanceChromaColumn();
+    }
+
+    assert.equal(store.totalFrames, CAP + 50);
+    assert.equal(store.spectroRecordedCols, SPECTRO_COLS);
+    assert.equal(store.chromaRecordedCols, CHROMA_RING_COLS);
+    assert.ok(store.spectroHeadCol >= 0 && store.spectroHeadCol < SPECTRO_COLS);
+    assert.ok(store.chromaHeadCol >= 0 && store.chromaHeadCol < CHROMA_RING_COLS);
+  });
+});
