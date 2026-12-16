@@ -10,6 +10,8 @@ export class HelixVisualizer {
     this.ubo = null;
     this.chromaLiveTex = null;
     this.chromaRingTex = null;
+    this.lastSyncEpoch = -1;
+    this.lastSyncFrame = -1;
 
     this.uboBuf = new ArrayBuffer(64);
     this.uboF32 = new Float32Array(this.uboBuf);
@@ -39,6 +41,9 @@ export class HelixVisualizer {
       wrapS: gl.REPEAT,
       wrapT: gl.CLAMP_TO_EDGE
     });
+
+    this.lastSyncEpoch = -1;
+    this.lastSyncFrame = -1;
   }
 
   renderGl(gl, width, height) {
@@ -48,17 +53,25 @@ export class HelixVisualizer {
     gl.useProgram(this.program);
     gl.bindBufferBase(gl.UNIFORM_BUFFER, 2, this.ubo);
 
+    const epochMatch = this.lastSyncEpoch === s.epoch;
+    const needsSync = !epochMatch || this.lastSyncFrame !== s.totalFrames;
+
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.chromaLiveTex);
-    if (s.chromaDirtyCol) {
+    if (needsSync) {
       gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, CHROMA_BINS, 1, gl.RGBA, gl.UNSIGNED_BYTE, s.chromaLiveBytes);
     }
 
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_2D, this.chromaRingTex);
-    if (s.chromaDirtyCol) {
+    if (epochMatch && this.lastSyncFrame === s.totalFrames - 1 && s.totalFrames > 0) {
       gl.texSubImage2D(gl.TEXTURE_2D, 0, s.chromaHeadCol, 0, 1, CHROMA_BINS, gl.RGBA, gl.UNSIGNED_BYTE, s.chromaColBytes);
-      s.chromaDirtyCol = false;
+      this.lastSyncEpoch = s.epoch;
+      this.lastSyncFrame = s.totalFrames;
+    } else if (needsSync) {
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, CHROMA_RING_COLS, CHROMA_BINS, gl.RGBA, gl.UNSIGNED_BYTE, s.chromaGridBytes);
+      this.lastSyncEpoch = s.epoch;
+      this.lastSyncFrame = s.totalFrames;
     }
 
     const dpr = s.dpr;
@@ -125,14 +138,12 @@ export class HelixVisualizer {
       ctx.fillText(COF_NOTE_NAMES[i], lx, ly);
     }
 
-    // Center Chord / Key Badge
     if (s.detectedChord && s.detectedChord !== '--') {
       ctx.font = '700 12px "JetBrains Mono", ui-monospace, monospace';
       ctx.fillStyle = '#ffffff';
       ctx.fillText(s.detectedChord, cx, cy);
     }
 
-    // Top-left legend
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
     ctx.font = '600 10.5px "JetBrains Mono", ui-monospace, monospace';
