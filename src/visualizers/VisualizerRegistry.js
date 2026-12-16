@@ -81,6 +81,8 @@ export class VisualizerRegistry {
     let glOk = false;
     if (this.gl && !this.contextLost && this.canvas.width > 0 && this.canvas.height > 0) {
       this.gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+      this.gl.disable(this.gl.BLEND);
+      this.gl.disable(this.gl.DEPTH_TEST);
       this.gl.bindVertexArray(this.vao);
       glOk = viz.renderGl(this.gl, this.canvas.width, this.canvas.height);
     }
