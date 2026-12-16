@@ -4,19 +4,24 @@ import assert from 'node:assert/strict';
 import {
   Store,
   CAP,
-  LOG_START,
   SPECTRO_COLS,
   CHROMA_RING_COLS
 } from '../src/state/Store.js';
 
 describe('Store Rolling History & Candlestick Grouping', () => {
-  it('syncs spectroGridBytes, advances audioPhase strictly on playback, and settles damped 3D camera', () => {
+  it('syncs spectroGridBytes & chromaGridBytes, increments epoch on reset, and settles damped 3D camera', () => {
     const store = new Store();
+    const initialEpoch = store.epoch;
+
     store.melLevels[10] = 0.8;
     store.advanceSpectroColumn();
-    const col = store.spectroHeadCol;
-    const byteIdx = (10 * SPECTRO_COLS + col) * 4;
-    assert.ok(store.spectroGridBytes[byteIdx] > 200);
+    const sCol = store.spectroHeadCol;
+    assert.ok(store.spectroGridBytes[(10 * SPECTRO_COLS + sCol) * 4] > 200);
+
+    store.chromaCoF[3] = 0.9;
+    store.advanceChromaColumn();
+    const cCol = store.chromaHeadCol;
+    assert.ok(store.chromaGridBytes[(3 * CHROMA_RING_COLS + cCol) * 4] > 220);
 
     assert.equal(store.audioPhase, 0);
     store.pushMarketFrame({
@@ -24,6 +29,11 @@ describe('Store Rolling History & Candlestick Grouping', () => {
       speed: 0.4, flux: 0.3, centroidNorm: 0.5, tonality: 0.8
     }, 0.5, 1.0);
     assert.ok(store.audioPhase > 0);
+
+    store.resetAll();
+    assert.equal(store.epoch, initialEpoch + 1);
+    assert.equal(store.totalFrames, 0);
+    assert.equal(store.audioPhase, 0);
 
     store.camTargetYaw = 1.0;
     let moved = false;
@@ -33,7 +43,7 @@ describe('Store Rolling History & Candlestick Grouping', () => {
     assert.equal(moved, true);
     assert.equal(store.updateCamera3D(1.0), false);
   });
-  
+
   it('initializes at baseline LOG_START (100.0) with empty candles', () => {
     const store = new Store();
     assert.equal(store.totalFrames, 0);
@@ -45,7 +55,6 @@ describe('Store Rolling History & Candlestick Grouping', () => {
     const store = new Store();
     store.candlePeriod = 6;
 
-    // Push 13 rising frames: candle 0 (frames 0..5), candle 1 (6..11), live candle 2 (frame 12)
     for (let i = 0; i < 13; i++) {
       store.pushMarketFrame({
         vel: 0.01,
@@ -68,7 +77,6 @@ describe('Store Rolling History & Candlestick Grouping', () => {
     assert.equal(c0.isLive, false);
     assert.equal(store.candles[2].isLive, true);
 
-    // Dynamic re-grouping to 4F yields ceil(13 / 4) = 4 candles with liveFrames = 1
     store.candlePeriod = 4;
     store.rebuildCandles();
     assert.equal(store.candles.length, 4);
