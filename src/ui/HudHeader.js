@@ -11,6 +11,7 @@ export class HudHeader {
     this.ohlcStripEl = document.getElementById('ohlc-strip');
     this.candleGroupEl = document.getElementById('candle-period-group');
     this.chartHudControlsEl = document.getElementById('chart-hud-controls');
+    this.camHudHintEl = document.getElementById('cam-hud-hint');
 
     this.statO = document.getElementById('stat-o');
     this.statH = document.getElementById('stat-h');
