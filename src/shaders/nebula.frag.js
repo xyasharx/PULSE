@@ -21,6 +21,10 @@ float smin(float a, float b, float k) {
   return mix(b, a, h) - k * h * (1.0 - h);
 }
 
+float safeAtan(float y, float x) {
+  return atan(y, (abs(x) < 1e-5 && abs(y) < 1e-5) ? 1e-5 : x);
+}
+
 vec3 acesToneMap(vec3 x) {
   return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
 }
@@ -44,9 +48,8 @@ float mapOrb(vec3 p) {
   float r = length(q);
   vec3 dir = q / max(r, 1e-4);
 
-  // Spherical harmonic sampling of real 64-band EQ + 12-note Chromagram
   float elevU = clamp(acos(clamp(dir.y, -1.0, 1.0)) / 3.14159265, 0.02, 0.98);
-  float azim = atan(dir.z, dir.x);
+  float azim = safeAtan(dir.z, dir.x);
   float azimU = fract(azim / 6.2831853 + phase * 0.06);
 
   float bandEnergy = textureLod(u_eqTex, vec2(elevU, 0.5), 0.0).r;
@@ -57,7 +60,6 @@ float mapOrb(vec3 p) {
   float coreR = 0.78 + 0.22 * bass + 0.10 * onset + disp;
   float d = r - coreR;
 
-  // 4 orbiting harmonic droplets that bud out and merge via smin on kicks & melody hits
   float orbitR = 1.18 + 0.35 * onset + 0.18 * speed;
   for (int i = 0; i < 4; i++) {
     float fi = float(i);
@@ -90,9 +92,8 @@ vec3 renderSkyAurora(vec3 rd) {
   float horizon = pow(1.0 - max(rd.y, 0.0), 4.0);
   vec3 sky = mix(vec3(0.015, 0.024, 0.058), vec3(0.055, 0.115, 0.235), horizon);
 
-  // Audio-driven volumetric aurora veil across upper hemisphere
   if (rd.y > 0.02) {
-    float az = atan(rd.z, rd.x);
+    float az = safeAtan(rd.z, rd.x);
     float eqSample = textureLod(u_eqTex, vec2(fract(az / 6.2831853), 0.5), 0.0).r;
     float wave = sin(az * 3.0 + phase * 0.5) * cos(rd.y * 8.0 - phase * 0.3);
     float band = exp(-pow((rd.y - 0.28 - 0.12 * wave) * 4.5, 2.0));
@@ -100,7 +101,6 @@ vec3 renderSkyAurora(vec3 rd) {
     sky += aurCol * band * (0.18 + 0.85 * eqSample + 0.45 * mel + 0.3 * onset);
   }
 
-  // Subtle starfield glint modulated by high-band energy
   vec3 cell = floor(rd * 140.0);
   float rnd = fract(sin(dot(cell, vec3(12.9898, 78.233, 45.164))) * 43758.5453);
   if (rnd > 0.993) {
@@ -111,7 +111,6 @@ vec3 renderSkyAurora(vec3 rd) {
 }
 
 vec4 traceOrb(vec3 ro, vec3 rd) {
-  // Analytical bounding sphere intersection around (0, 0.22, 0), radius 2.55
   vec3 oc = ro - vec3(0.0, 0.22, 0.0);
   float b = dot(oc, rd);
   float c = dot(oc, oc) - 2.55 * 2.55;
@@ -141,7 +140,6 @@ vec4 traceOrb(vec3 ro, vec3 rd) {
       vec3 reflCol = renderSkyAurora(reflDir);
       vec3 iri = iridescentPalette(ndotv * 0.85 + 0.15 * n.y + u_zoomAndAudio.y * 0.05, cent);
 
-      // Two soft audio-reactive key lights
       vec3 lDir1 = normalize(vec3(0.6, 0.8, 0.5));
       vec3 lDir2 = normalize(vec3(-0.7, -0.3, 0.6));
       float diff1 = max(dot(n, lDir1), 0.0);
@@ -160,7 +158,6 @@ vec4 traceOrb(vec3 ro, vec3 rd) {
     if (t > tMax) break;
   }
 
-  // Dreamy corona bloom around the silhouette even on near-miss rays
   float corona = exp(-max(0.0, minD) * 5.2) * (0.35 + 0.65 * u_zoomAndAudio.w + 0.4 * u_zoomAndAudio.z);
   vec3 coronaCol = iridescentPalette(0.2 + u_metrics.z * 0.6, u_metrics.z);
   return vec4(coronaCol * corona, 0.0);
@@ -184,14 +181,12 @@ void main() {
 
   vec3 col = renderSkyAurora(rd);
 
-  // Mirror ocean plane at y = -1.25
   float waterY = -1.25;
   if (rd.y < -0.002 && ro.y > waterY) {
     float tWater = (waterY - ro.y) / rd.y;
     vec3 wp = ro + rd * tWater;
     float wDist = length(wp.xz);
 
-    // Subtle concentric audio ripple centered under orb
     float rippleAmp = 0.015 + 0.045 * u_zoomAndAudio.z + 0.03 * u_zoomAndAudio.w;
     float eqWave = textureLod(u_eqTex, vec2(fract(wDist * 0.14), 0.5), 0.0).r;
     float ripple = sin(wDist * 6.0 - u_zoomAndAudio.y * 2.2) * exp(-wDist * 0.22) * (rippleAmp + 0.03 * eqWave);
@@ -211,7 +206,6 @@ void main() {
   vec4 orb = traceOrb(ro, rd);
   col = mix(col + orb.rgb, orb.rgb, orb.a);
 
-  // Subtle radial vignette + ACES Filmic Tone Mapping + Gamma
   col *= 1.0 - 0.18 * dot(uv, uv);
   col = pow(acesToneMap(col), vec3(1.0 / 2.2));
   outColor = vec4(col, 1.0);
