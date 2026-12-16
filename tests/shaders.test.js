@@ -35,23 +35,33 @@ describe('GLSL ES 3.00 Shaders & std140 UBO Invariants', () => {
     }
   });
 
-  it('declares explicit highp precisions and std140 UBO blocks in every fragment shader', () => {
+  it('declares explicit highp precisions and aligned std140 UBO blocks in every shader', () => {
     const uboShaders = [
-      ['MARKET_FRAG_SRC', MARKET_FRAG_SRC, 'ChartParams'],
-      ['SPECTRO_FRAG_SRC', SPECTRO_FRAG_SRC, 'SpectroParams'],
-      ['HELIX_FRAG_SRC', HELIX_FRAG_SRC, 'HelixParams'],
-      ['SCOPE_FRAG_SRC', SCOPE_FRAG_SRC, 'ScopeParams'],
-      ['NEBULA_FRAG_SRC', NEBULA_FRAG_SRC, 'NebulaParams'],
-      ['HORIZON_FRAG_SRC', HORIZON_FRAG_SRC, 'HorizonParams'],
-      ['COSMOS_BG_FRAG_SRC', COSMOS_BG_FRAG_SRC, 'CosmosParams'],
-      ['COSMOS_STAR_VERT_SRC', COSMOS_STAR_VERT_SRC, 'CosmosParams']
+      ['MARKET_FRAG_SRC', MARKET_FRAG_SRC, 'ChartParams', 6],
+      ['SPECTRO_FRAG_SRC', SPECTRO_FRAG_SRC, 'SpectroParams', 4],
+      ['HELIX_FRAG_SRC', HELIX_FRAG_SRC, 'HelixParams', 4],
+      ['SCOPE_FRAG_SRC', SCOPE_FRAG_SRC, 'ScopeParams', 5],
+      ['NEBULA_FRAG_SRC', NEBULA_FRAG_SRC, 'NebulaParams', 4],
+      ['HORIZON_FRAG_SRC', HORIZON_FRAG_SRC, 'HorizonParams', 4],
+      ['COSMOS_BG_FRAG_SRC', COSMOS_BG_FRAG_SRC, 'CosmosParams', 4],
+      ['COSMOS_STAR_VERT_SRC', COSMOS_STAR_VERT_SRC, 'CosmosParams', 4]
     ];
 
-    for (const [name, src, blockName] of uboShaders) {
+    for (const [name, src, blockName, expectedVec4Count] of uboShaders) {
       assert.ok(src.includes('precision highp float;'), `${name} missing highp float`);
       assert.ok(src.includes('precision highp int;'), `${name} missing highp int`);
       assert.ok(src.includes('precision highp sampler2D;'), `${name} missing highp sampler2D`);
-      assert.ok(src.includes(`layout(std140) uniform ${blockName}`), `${name} missing std140 UBO ${blockName}`);
+
+      const match = src.match(new RegExp(`layout\\(std140\\)\\s+uniform\\s+${blockName}\\s*\\{([\\s\\S]*?)\\};`));
+      assert.ok(match, `${name} missing std140 UBO ${blockName}`);
+      const fields = match[1]
+        .split('\n')
+        .map((l) => l.trim())
+        .filter((l) => l && !l.startsWith('//'));
+      assert.equal(fields.length, expectedVec4Count, `${name} ${blockName} vec4/ivec4 count mismatch`);
+      for (const field of fields) {
+        assert.ok(/^(vec4|ivec4)\s+/.test(field), `${name} non-16-byte-aligned field: ${field}`);
+      }
     }
 
     assert.ok(COSMOS_STAR_FRAG_SRC.includes('out vec4 outColor;'));
