@@ -22,22 +22,18 @@ export class DspPipeline {
     this.fftSize = fftSize;
     this.binCount = fftSize >> 1;
 
-    // Preallocated scratch buffers (zero GC pressure in render loop)
     this.magLinear = new Float32Array(this.binCount);
     this.binFreqsHz = new Float32Array(this.binCount);
 
-    // 24 logarithmic bands for SuperFlux & unbounded momentum
     this.bandStarts = new Uint16Array(MUSICAL_BANDS);
     this.bandEnds = new Uint16Array(MUSICAL_BANDS);
     this.prevLogBands = new Float32Array(MUSICAL_BANDS);
     this.curLogBands = new Float32Array(MUSICAL_BANDS);
 
-    // 64 Mel/Log bands for rolling spectrogram & equalizer
     this.melStarts = new Uint16Array(MEL_BANDS);
     this.melEnds = new Uint16Array(MEL_BANDS);
     this.prevMel = new Float32Array(MEL_BANDS);
 
-    // 12-note Circle-of-Fifths lookup tables (55Hz .. 3520Hz)
     this.binCofIdx = new Int8Array(this.binCount);
     this.binCofWeight = new Float32Array(this.binCount);
     this.chromaScratch = new Float32Array(CHROMA_BINS);
@@ -51,7 +47,7 @@ export class DspPipeline {
         const mRound = Math.round(midi);
         const delta = midi - mRound;
         const pc = ((mRound % 12) + 12) % 12;
-        this.binCofIdx[i] = (pc * 7) % 12; // Circle of Fifths index
+        this.binCofIdx[i] = (pc * 7) % 12;
         this.binCofWeight[i] = Math.exp(-5.0 * delta * delta) / (1.0 + f / 1200.0);
       } else {
         this.binCofIdx[i] = -1;
@@ -156,7 +152,6 @@ export class DspPipeline {
       return this.metricsOut;
     }
 
-    // 1. Convert dBFS -> linear magnitude compensating for Web Audio 1/N Blackman window
     for (let b = 0; b < this.binCount; b++) {
       const db = freqDb[b];
       this.magLinear[b] = Number.isFinite(db) && db > -100
@@ -164,7 +159,6 @@ export class DspPipeline {
         : 0;
     }
 
-    // 2. 24-Band SuperFlux + Parseval Band Power
     let subPowSq = 0;
     let melPowSq = 0;
     let hiPowSq = 0;
@@ -209,7 +203,6 @@ export class DspPipeline {
     const melEnergy = Math.sqrt(melPowSq);
     const hiEnergy = Math.sqrt(hiPowSq);
 
-    // 3. Sub-Band Wiener Entropy (Spectral Flatness -> Tonality)
     let arithSum = 0;
     let logPowSum = 0;
     for (let b = this.tonalStartBin; b <= this.tonalEndBin; b++) {
@@ -222,7 +215,6 @@ export class DspPipeline {
     const flatness = Math.max(0, Math.min(1, geomMean / Math.max(1e-12, arithMean)));
     const tonality = Math.max(0.15, Math.min(1.0, 1.0 - flatness * 1.4));
 
-    // 4. Spectral Centroid Brightness
     let centNum = 0;
     let centDen = 1e-12;
     for (let b = this.centroidStartBin; b <= this.centroidEndBin; b++) {
@@ -236,7 +228,6 @@ export class DspPipeline {
     const brightDelta = (bright - this.prevBright) * tonality;
     this.prevBright += (bright - this.prevBright) * Math.min(1, 0.25 * dtScale);
 
-    // 5. Uncapped Flux & Onset-Density Integrator + Escalation Momentum
     const bassFlux = bassFluxSum / 6 + 0.35 * bassFluxMax;
     const melFlux = melFluxSum / 18 + 0.55 * melFluxMax;
     const rawFlux = bassFlux * 0.90 + melFlux * 1.15;
@@ -279,13 +270,15 @@ export class DspPipeline {
       this.streak = Math.max(0, this.streak - 0.035 * dtScale);
     }
 
+    // Bound with tanh() BEFORE subtracting the EMA so asymmetric kick spikes have exact zero DC bias
     const oscAlpha = Math.min(1, 0.08 * dtScale);
-    this.bassSlow += oscAlpha * (bassEnergy - this.bassSlow);
-    const bassOsc = Math.tanh((bassEnergy - this.bassSlow) * 3.5);
+    const bNorm = Math.tanh(bassEnergy * 1.65);
+    this.bassSlow += oscAlpha * (bNorm - this.bassSlow);
+    const bassOsc = bNorm - this.bassSlow;
 
-    const midTot = melEnergy + 0.85 * hiEnergy;
-    this.midSlow += oscAlpha * (midTot - this.midSlow);
-    const midOsc = Math.tanh((midTot - this.midSlow) * 3.5);
+    const mNorm = Math.tanh((melEnergy + 0.85 * hiEnergy) * 1.8);
+    this.midSlow += oscAlpha * (mNorm - this.midSlow);
+    const midOsc = mNorm - this.midSlow;
 
     this.fluxSlow += Math.min(1, 0.14 * dtScale) * (transient - this.fluxSlow);
     const fluxOsc = transient - this.fluxSlow;
@@ -300,21 +293,18 @@ export class DspPipeline {
     }
 
     const accelDrive = macroAccel >= 0 ? macroAccel * 0.0042 : macroAccel * 0.0075;
-    const beatOsc = bassOsc * 0.0085 + midOsc * 0.0055 + fluxOsc * 0.0085 + brightDelta * 0.022;
+    const beatOsc = bassOsc * 0.014 + midOsc * 0.008 + fluxOsc * 0.009 + brightDelta * 0.022;
 
     const targetVel = (trendDrive + accelDrive + beatOsc) * store.sensitivityDrive;
     const velAlpha = Math.min(1, 0.52 * dtScale);
     this.velEma += velAlpha * (targetVel - this.velEma);
 
-    // 6. 64-Band Mel Spectrum & Peak-Hold Caps
     this.computeMelBands(store, dtScale);
-
-    // 7. 12-Bin Circle-of-Fifths Chromagram & Harmony Readout
     this.computeChromagram(store, dtScale);
 
     this.metricsOut.vel = this.velEma * dtScale;
     this.metricsOut.instEnergy = Math.min(1, eNow * 0.45);
-    this.metricsOut.bass = Math.min(1, Math.tanh(bassEnergy * 1.65));
+    this.metricsOut.bass = bNorm;
     this.metricsOut.mel = Math.min(1, Math.tanh((melEnergy + hiEnergy) * 1.45) * (0.35 + 0.65 * tonality));
     this.metricsOut.speed = Math.min(1, this.onsetRate * 0.28);
     this.metricsOut.flux = transient;
@@ -361,7 +351,6 @@ export class DspPipeline {
       const cof = this.binCofIdx[b];
       if (cof < 0) continue;
       const m = this.magLinear[b];
-      // Spectral peak emphasis suppresses flat noise bleed across adjacent semitones
       if (m >= this.magLinear[b - 1] * 0.65 && m >= this.magLinear[b + 1] * 0.65) {
         this.chromaScratch[cof] += m * m * this.binCofWeight[b];
       }
@@ -394,7 +383,6 @@ export class DspPipeline {
       this.chromaSortedIdx[i] = i;
     }
 
-    // Identify top active notes cleanly (insertion sort on 12 indices)
     for (let i = 1; i < CHROMA_BINS; i++) {
       const key = this.chromaSortedIdx[i];
       const val = store.chromaCoF[key];
@@ -423,7 +411,6 @@ export class DspPipeline {
     const n = Math.min(leftSamples.length, rightSamples.length);
     if (n === 0) return;
 
-    // Detect silent right channel from mono source so vectorscope renders clean centered Mid trace
     let peakL = 0;
     let peakR = 0;
     let dotLR = 0;
@@ -468,7 +455,6 @@ export class DspPipeline {
       ? Math.max(-96, Math.min(0, 20 * Math.log10(monoFallback ? peakL : peakR)))
       : -96;
 
-    // Rising-edge zero-crossing trigger in first half of buffer to stabilize oscilloscope waveform
     let triggerIdx = 0;
     const searchLimit = Math.max(1, (n >> 1) - 1);
     for (let i = 1; i < searchLimit; i++) {
