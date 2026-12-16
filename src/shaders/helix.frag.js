@@ -21,7 +21,6 @@ uniform sampler2D u_chromaRingTex; // 180 x 12 RGBA8
 ${SDF_GLSL_HELPERS}
 
 vec3 pitchPalette(float idxNorm) {
-  // Smooth vibrant harmonic wheel: cyan -> emerald -> amber -> magenta -> violet -> cyan
   vec3 a = vec3(0.50, 0.55, 0.65);
   vec3 b = vec3(0.45, 0.42, 0.35);
   vec3 c = vec3(1.00, 1.00, 1.00);
@@ -48,11 +47,10 @@ void main() {
   float r = length(delta);
   float rNorm = r / maxR;
 
-  // Deep radial terminal canvas
   vec3 col = mix(vec3(0.014, 0.022, 0.046), vec3(0.028, 0.046, 0.088), exp(-rNorm * rNorm * 1.4));
 
-  // Subtle concentric harmonic time rings + 12 Circle-of-Fifths spokes
-  float angle = atan(delta.x, delta.y); // 0 at 12 o'clock, clockwise
+  float safeY = (abs(delta.x) < 1e-4 && abs(delta.y) < 1e-4) ? 1.0 : delta.y;
+  float angle = atan(delta.x, safeY);
   if (angle < 0.0) angle += 6.2831853;
   float sectorF = (angle / 6.2831853) * float(bins);
   int secIdx = int(floor(sectorF + 0.5)) % bins;
@@ -65,32 +63,28 @@ void main() {
     col = mix(col, vec3(0.09, 0.14, 0.24), spokeMask * 0.48);
   }
 
-  // Rolling Polar Harmonic History Spiral (inner=recent, outer=past)
   float innerR = 0.20;
   float outerR = 0.82;
   if (rNorm >= innerR && rNorm <= outerR && recCols > 0) {
-    float tAge = (rNorm - innerR) / (outerR - innerR); // 0 = live, 1 = oldest
+    float tAge = (rNorm - innerR) / (outerR - innerR);
     float colBack = tAge * float(totalCols - 1);
     if (colBack <= float(recCols)) {
       float ringU = fract((float(headCol) + 0.5 - colBack) / float(totalCols));
       float secDist = abs(fract(sectorF + 0.5) - 0.5);
       float secCore = 1.0 - smoothstep(0.24, 0.48, secDist);
 
-      // Sample exact note sector (y = (secIdx + 0.5) / 12)
       vec4 histVal = texture(u_chromaRingTex, vec2(ringU, (float(secIdx) + 0.5) / float(bins)));
       float energy = histVal.r;
       vec3 pCol = pitchPalette(float(secIdx) / float(bins));
       float fade = (1.0 - tAge * 0.72) * (0.25 + 0.75 * energy);
       col += pCol * pow(energy, 1.35) * secCore * fade * 0.95;
 
-      // Subtle concentric beat-ring pulse ripples
       float ringStep = abs(fract(tAge * 8.0) - 0.5);
       float ringLine = 1.0 - smoothstep(0.0, 0.04, ringStep);
       col = mix(col, vec3(0.10, 0.17, 0.30), ringLine * 0.22);
     }
   }
 
-  // Outer Circle-of-Fifths Live Constellation Nodes & Chord Triad Web
   float nodeRingR = maxR * 0.88;
   float ringEdge = abs(r - nodeRingR);
   col = mix(col, vec3(0.13, 0.21, 0.35), (1.0 - smoothstep(0.0, 1.1 * dpr, ringEdge)) * 0.7);
@@ -103,7 +97,6 @@ void main() {
     nodeVal[i] = texelFetch(u_chromaLiveTex, ivec2(i, 0), 0).r;
   }
 
-  // Draw glowing harmonic chord interval lines between active pitch classes
   for (int i = 0; i < 12; i++) {
     if (nodeVal[i] < 0.28) continue;
     for (int j = i + 1; j < 12; j++) {
@@ -117,7 +110,6 @@ void main() {
     }
   }
 
-  // Draw live glowing pitch nodes
   for (int i = 0; i < 12; i++) {
     float v = nodeVal[i];
     float dNode = length(px - nodePos[i]);
@@ -129,7 +121,6 @@ void main() {
     col = mix(col, mix(nCol, vec3(1.0), v * 0.55), core * (0.45 + 0.55 * v));
   }
 
-  // Sub-Bass Core Nucleus & Beat Shockwave
   float coreR = maxR * (0.10 + 0.065 * bass + 0.03 * onset);
   float dCore = r - coreR;
   vec3 coreCol = mix(vec3(0.00, 0.92, 0.78), vec3(1.00, 0.24, 0.60), centroidNorm);
