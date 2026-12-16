@@ -1,7 +1,7 @@
-export const CAP = 2400;                  // 40 seconds rolling history @ 60Hz
-export const DEFAULT_VISIBLE = 360;       // 6.0 seconds default X horizon
-export const MIN_VISIBLE = 60;            // 1.0 second max X zoom-in
-export const MAX_VISIBLE = CAP;           // 40.0 seconds max X zoom-out
+export const CAP = 2400;
+export const DEFAULT_VISIBLE = 360;
+export const MIN_VISIBLE = 60;
+export const MAX_VISIBLE = CAP;
 export const MAX_CANDLES = 1024;
 export const VOL_RATIO = 0.16;
 export const PAD_CSS = Object.freeze({ left: 16, right: 80, top: 22, bottom: 30 });
@@ -22,7 +22,6 @@ export const COF_NOTE_NAMES = Object.freeze([
 
 export class Store {
   constructor() {
-    // Market rolling history
     this.histLogPrice = new Float32Array(CAP);
     this.histEmaFast = new Float32Array(CAP);
     this.histEmaSlow = new Float32Array(CAP);
@@ -33,11 +32,12 @@ export class Store {
     this.historyTexData = new Float32Array(CAP * 4);
     this.candleTexData = new Float32Array(MAX_CANDLES * 2 * 4);
 
-    // 64-band Mel spectrum + rolling waterfall column
+    // 64-band Mel spectrum + full 360x64 mirror grid so switching to 3D/Spectro mid-song is instant
     this.melLevels = new Float32Array(MEL_BANDS);
     this.melPeaks = new Float32Array(MEL_BANDS);
     this.melFlux = new Float32Array(MEL_BANDS);
     this.spectroColBytes = new Uint8Array(MEL_BANDS * 4);
+    this.spectroGridBytes = new Uint8Array(SPECTRO_COLS * MEL_BANDS * 4);
     this.eqTexBytes = new Uint8Array(MEL_BANDS * 4);
     this.spectroHeadCol = 0;
     this.spectroRecordedCols = 0;
@@ -53,7 +53,7 @@ export class Store {
     this.chromaDirtyCol = false;
     this.detectedChord = '--';
 
-    // Stereo vectorscope & triggered oscilloscope buffers (M, S, trigL, trigR)
+    // Stereo vectorscope & triggered oscilloscope buffers
     this.scopeTexData = new Float32Array(SCOPE_SAMPLES * 4);
     this.stereoCorr = 1.0;
     this.stereoWidth = 0.0;
@@ -61,7 +61,6 @@ export class Store {
     this.peakDbR = -96.0;
     this.scopeDirty = false;
 
-    // App & Playback State
     this.activeMode = 'market';
     this.hasTrack = false;
     this.trackTitle = '';
@@ -70,12 +69,12 @@ export class Store {
     this.volume = 0.85;
     this.muted = false;
 
-    // Trajectory & Scalar Telemetry
     this.totalFrames = 0;
     this.logPrice = LOG_START;
     this.emaFast = LOG_START;
     this.emaSlow = LOG_START;
     this.onsetPulse = 0;
+    this.audioPhase = 0;
     this.latestBass = 0;
     this.latestMel = 0;
     this.latestSpeed = 0;
@@ -83,7 +82,7 @@ export class Store {
     this.latestCentroidNorm = 0;
     this.latestTonality = 0;
 
-    // Viewport state
+    // 2D Market Viewport
     this.visibleFrames = DEFAULT_VISIBLE;
     this.panFrames = 0;
     this.autoScaleY = true;
@@ -92,21 +91,26 @@ export class Store {
     this.viewMinDisp = 0.86;
     this.viewMaxDisp = 1.14;
 
+    // 3D Orbit Camera (damped inertia, zero motion when settled & paused)
+    this.camYaw = 0.0;
+    this.camPitch = 0.25;
+    this.camZoom = 1.0;
+    this.camTargetYaw = 0.0;
+    this.camTargetPitch = 0.25;
+    this.camTargetZoom = 1.0;
+
     this.candles = [];
     this.firstBucket = 0;
     this.lastBucket = 0;
     this.liveFrames = 1;
 
-    // Canvas / Display dimensions
     this.cssW = 1;
     this.cssH = 1;
     this.dpr = 1;
 
-    // Render dirty flags
     this.marketDirty = true;
     this.needsRender = true;
 
-    // Pointer state
     this.hoverActive = false;
     this.hoverX = 0;
     this.hoverY = 0;
@@ -136,6 +140,7 @@ export class Store {
     this.melPeaks.fill(0);
     this.melFlux.fill(0);
     this.spectroColBytes.fill(0);
+    this.spectroGridBytes.fill(0);
     this.eqTexBytes.fill(0);
     this.spectroHeadCol = 0;
     this.spectroRecordedCols = 0;
@@ -162,6 +167,7 @@ export class Store {
     this.emaFast = LOG_START;
     this.emaSlow = LOG_START;
     this.onsetPulse = 0;
+    this.audioPhase = 0;
     this.latestBass = 0;
     this.latestMel = 0;
     this.latestSpeed = 0;
@@ -186,6 +192,30 @@ export class Store {
     this.liveFrames = 1;
     this.marketDirty = true;
     this.needsRender = true;
+  }
+
+  resetCamera3D() {
+    this.camTargetYaw = 0.0;
+    this.camTargetPitch = 0.25;
+    this.camTargetZoom = 1.0;
+    this.needsRender = true;
+  }
+
+  updateCamera3D(dtScale) {
+    const dYaw = this.camTargetYaw - this.camYaw;
+    const dPitch = this.camTargetPitch - this.camPitch;
+    const dZoom = this.camTargetZoom - this.camZoom;
+    if (Math.abs(dYaw) < 1e-4 && Math.abs(dPitch) < 1e-4 && Math.abs(dZoom) < 1e-4) {
+      this.camYaw = this.camTargetYaw;
+      this.camPitch = this.camTargetPitch;
+      this.camZoom = this.camTargetZoom;
+      return false;
+    }
+    const alpha = 1 - Math.pow(1 - 0.18, dtScale);
+    this.camYaw += alpha * dYaw;
+    this.camPitch += alpha * dPitch;
+    this.camZoom += alpha * dZoom;
+    return true;
   }
 
   getMaxPanFrames() {
@@ -241,6 +271,8 @@ export class Store {
 
     const impact = Math.max(flux * 0.85, Math.max(0, vel) * 32.0 + bass * 0.22);
     this.onsetPulse = Math.max(this.onsetPulse, Math.min(1.0, impact));
+    // Audio-only cumulative phase (advances only during real audio playback; pauses cleanly)
+    this.audioPhase += (0.004 + 0.038 * speed + 0.020 * bass) * dtScale;
     this.latestBass = bass;
     this.latestMel = mel;
     this.latestSpeed = speed;
@@ -361,13 +393,20 @@ export class Store {
       const flx = Math.max(0, Math.min(1, this.melFlux[m]));
       const b = m * 4;
       const cByte = Math.round(lvl * 255);
+      const gByte = Math.round(Math.min(1, lvl * 0.7 + flx * 0.45) * 255);
       const pByte = Math.round(pk * 255);
       const fByte = Math.round(flx * 255);
 
       this.spectroColBytes[b] = cByte;
-      this.spectroColBytes[b + 1] = Math.round(Math.min(1, lvl * 0.7 + flx * 0.45) * 255);
+      this.spectroColBytes[b + 1] = gByte;
       this.spectroColBytes[b + 2] = fByte;
       this.spectroColBytes[b + 3] = 255;
+
+      const gridBase = (m * SPECTRO_COLS + this.spectroHeadCol) * 4;
+      this.spectroGridBytes[gridBase] = cByte;
+      this.spectroGridBytes[gridBase + 1] = gByte;
+      this.spectroGridBytes[gridBase + 2] = fByte;
+      this.spectroGridBytes[gridBase + 3] = 255;
 
       this.eqTexBytes[b] = cByte;
       this.eqTexBytes[b + 1] = pByte;
